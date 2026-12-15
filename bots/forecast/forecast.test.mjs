@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { snapshot } from './market.mjs';
+import { snapshot, checkPair } from './market.mjs';
 import { sources } from './evidence.mjs';
 import { run, scout, verify } from './run.mjs';
 import { key, review, score, coverage, relationship } from './report.mjs';
@@ -93,6 +93,23 @@ test('snapshot preserves the direction, excludes fill edges and checks both bran
     /another question/,
   );
   assert.notEqual(key(data.market), key({ ...data.market, Y: data.market.X, X: data.market.Y }));
+});
+test('only exchange conditional roundoff is normalized and raw numbers survive replay', async () => {
+  const read = (yes, no) => (path) =>
+    path.includes('quote') ? { ...mock(path), price: path.endsWith(':2') ? yes : no } : mock(path);
+  const high = await snapshot('a', 'b', read(1.0000000000000002, 2 / 15));
+  assert.equal(high.market.yes, 1);
+  assert.equal(high.rawConditionalPrices.yes, 1.0000000000000002);
+  const low = await snapshot('a', 'b', read(-Number.EPSILON, 7 / 15));
+  assert.equal(low.market.yes, 0);
+  assert.equal(low.rawConditionalPrices.yes, -Number.EPSILON);
+  assert.equal(data.market.rawConditionalPrices, undefined);
+  for (const bad of [1 + 1e-12, -1e-12, null, '1', NaN, Infinity]) {
+    await assert.rejects(snapshot('a', 'b', read(bad, 2 / 15)), /invalid quote price/);
+  }
+  await assert.rejects(snapshot('a', 'b', read(1 + Number.EPSILON, 0.2)), /inconsistent/);
+  assert.throws(() => checkPair({ ...high.market, yes: 1 + Number.EPSILON }));
+  assert.throws(() => validate(data, forecast({ ...valid, yes: 1 + Number.EPSILON }).output));
 });
 test('batch, tree version, frozen, missing or closed markets fail closed', async () => {
   for (const change of [
