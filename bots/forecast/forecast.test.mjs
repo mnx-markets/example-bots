@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { snapshot } from './market.mjs';
 import { sources } from './evidence.mjs';
 import { run, scout, verify } from './run.mjs';
-import { key, review, score, coverage } from './report.mjs';
+import { key, review, score, coverage, relationship } from './report.mjs';
 import { request, roles, validate } from './strategies.mjs';
 
 const events = ['a', 'b'].map((id) => ({
@@ -176,6 +176,8 @@ test('a complete discovery round replays offline and refuses overwrite or tamper
   assert.equal(r.status, 'candidate relationship');
   const file = join(out, 'record.json');
   assert.deepEqual(verify(file), r);
+  assert.equal(r.relationship.forecasts.Anchor.yes, valid.yes);
+  assert.equal(JSON.parse(readFileSync(file)).report.relationship, undefined);
   await assert.rejects(run(options), /EEXIST/);
   const saved = JSON.parse(readFileSync(file));
   saved.data.market.market.x = 0.2;
@@ -211,4 +213,74 @@ test('a missing, future, weak or stale review and a new version are distinct', (
   assert.equal(state(2), 'reviewed, weak effect');
   assert.equal(state(maxAge), 'stale');
   assert.equal(state(2, { ...data.market, X: { ...data.market.X, terms_hash: 'new' } }), 'unreviewed');
+});
+
+function example(x, y, yes, no) {
+  const market = { ...data.market, market: { x, y, yes: y, no: y } };
+  const report = { key: key(market), forecasts: { Anchor: { yes, no } } };
+  return relationship(report, market);
+}
+
+test('hold both headlines, retain raw dissent and score each series separately', () => {
+  const votes = calls(valid);
+  votes.Mechanism.result = forecast({ ...valid, no: 0.5 });
+  const r = review(data, votes);
+  const original = structuredClone(r);
+  const proposal = relationship(r, data.market);
+  assert.deepEqual(r, original);
+  assert.equal(r.status, 'disagreement');
+  assert.equal(proposal.status, 'candidate relationship');
+  const f = proposal.forecasts.Mechanism;
+  assert.equal(f.yes, 0.7);
+  assert.ok(Math.abs(f.no - 0.175 / 0.75) < 1e-12);
+  assert.ok(Math.abs(f.impliedChange - 0.2) < 1e-12);
+  assert.equal(score(r, data.market, 0, 0).Mechanism, 0.5 ** 2);
+  assert.equal(score(proposal, data.market, 0, 0).Mechanism, f.no ** 2);
+  assert.throws(() =>
+    score(proposal, { ...data.market, market: { ...data.market.market, y: 0.6 } }, 1, 1),
+  );
+  assert.throws(() => relationship(r, { ...data.market, Y: data.market.X }));
+});
+
+test('impossible joint, unstable branch, pure price opinion and reversed effect abstain', () => {
+  for (const [x, y, yes, no, reason] of [
+    [0.8, 0.2, 0.8, 0.1, /incompatible/],
+    [0.8, 0.8, 0.2, 0.8, /incompatible/],
+    [1 - 1e-12, 0.5, 0.5, 0.5, /too rare/],
+    [1e-12, 0.5, 0.5, 0.5, /too rare/],
+    [0.2, 0.5, 0.8, 0.8, /invent/],
+    [0.2, 0.5, 0.6, 0.7, /reverse/],
+  ]) {
+    const p = example(x, y, yes, no);
+    assert.match(p.forecasts.Anchor.pass, reason);
+    assert.ok(!('yes' in p.forecasts.Anchor) && !('no' in p.forecasts.Anchor));
+    assert.equal(p.status, 'insufficient evidence');
+  }
+  for (const x of [0, 1, NaN, null]) assert.throws(() => example(x, 0.5, 0.9, 0.1));
+  const passed = relationship(
+    review(data, calls({ pass: 'unknown', next: 'read report' })),
+    data.market,
+  );
+  assert.deepEqual(score(passed, data.market, 1, 1), { market: (0.8 - 1) ** 2 });
+});
+
+test('both endpoints and a grid of feasible associations conserve every joint cell', () => {
+  for (const x of [0.01, 0.1, 0.33, 0.5, 0.8, 0.99]) {
+    for (const y of [0, 0.05, 0.2, 0.5, 0.6, 0.9, 1]) {
+      const low = Math.max(0, 1 - (1 - y) / x);
+      const high = Math.min(1, y / x);
+      for (const yes of [low, (low + high) / 2, high]) {
+        const p = example(x, y, yes, y);
+        const a = p.forecasts.Anchor;
+        assert.deepEqual(p.yesBounds, [low, high]);
+        assert.equal(a.yes, yes);
+        assert.ok(a.no >= 0 && a.no <= 1);
+        const cells = [x * yes, x * (1 - yes), (1 - x) * a.no, (1 - x) * (1 - a.no)];
+        assert.ok(cells.every((c) => c >= 0));
+        assert.ok(Math.abs(cells[0] + cells[1] - x) < 1e-14);
+        assert.ok(Math.abs(cells[0] + cells[2] - y) < 1e-14);
+        assert.ok(Math.abs(cells.reduce((a, b) => a + b) - 1) < 1e-14);
+      }
+    }
+  }
 });
