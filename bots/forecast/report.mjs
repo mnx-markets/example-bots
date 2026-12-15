@@ -4,7 +4,10 @@ import { hash } from './evidence.mjs';
 import { roles, request, validate } from './strategies.mjs';
 
 // The direction and both versions matter: P(Y|X) is a different job from P(X|Y).
-export const key = ({ X, Y }) => hash([Y.event_id, Y.terms_hash, X.event_id, X.terms_hash]);
+export const key = ({ X, Y }) => hash([
+  Y.event_id, Y.terms_hash, X.event_id, X.terms_hash,
+  ...(X.outcome_mask ? [X.outcome_mask] : []),
+]);
 
 export function review(data, calls) {
   const forecasts = {};

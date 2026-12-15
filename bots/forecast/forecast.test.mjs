@@ -307,7 +307,7 @@ test('record link restrictions separately from statistical evidence', async () =
       : mock(p),
   );
   assert.deepEqual(market.linkChecks, Array(2).fill({
-    linked: 'independent', wouldLink: false, constraint: 'treewidth',
+    linked: 'independent', pricing: null, wouldLink: false, constraint: 'treewidth',
   }));
   assert.deepEqual(market.market, data.market.market);
   assert.deepEqual(market.direct, []);
@@ -321,4 +321,39 @@ test('brief citation guidance is versioned and still requires exact evidence', (
   assert.throws(() => validate(v2, JSON.stringify({
     ...valid, citations: [{ id: 'S1', quote: 'This is inexact evidence.' }],
   })), /unverified citation/);
+});
+
+test('an ordered threshold uses its complement, exact label order and a separate study key', async () => {
+  function ordered(path) {
+    const result = mock(path);
+    if (path.startsWith('megabatch/structure')) {
+      return { ...result, events: [events[0], { ...events[1], outcomes: 4 }] };
+    }
+    if (path.startsWith('binary-clearing/events/b')) {
+      const outcomes = ['2029', '2030', '2031', 'Later'].map((label, index) => ({ index, label }));
+      return { ...result, outcome_count: 4, outcomes };
+    }
+    if (path.startsWith('megabatch/prices')) result.events[1].prices = [0.1, 0.15, 0.25, 0.5];
+    if (path.startsWith('megabatch/quote')) {
+      const mask = path.split('given=b:')[1];
+      assert(['3', '12'].includes(mask));
+      result.given[0].outcome_mask = mask;
+      result.price = mask === '3' ? 0.8 : 0.2;
+    }
+    return result;
+  }
+  const r = await snapshot('a', 'b', ordered, '3');
+  assert.equal(r.market.x, 0.25);
+  assert.deepEqual(r.X.labels, ['2029', '2030', '2031', 'Later']);
+  assert.match(r.X.title, /2029 or 2030/);
+  assert.notEqual(key(r), key({ ...r, X: { ...r.X, outcome_mask: '7' } }));
+  assert.notEqual(key(r), key(data.market));
+  for (const mask of ['0', '15', '16', '03', '-3', 3]) {
+    await assert.rejects(snapshot('a', 'b', ordered, mask));
+  }
+  await assert.rejects(snapshot('a', 'b', (path) => {
+    const r = ordered(path);
+    if (path.endsWith('given=b:12')) r.given[0].outcome_mask = '1';
+    return r;
+  }, '3'), /another question/);
 });

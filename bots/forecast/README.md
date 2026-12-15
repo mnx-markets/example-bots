@@ -45,3 +45,14 @@ For a local research queue, call `coverage(market, records, asOf, maxAgeMs)` fro
 Offline verification recomputes the checksum, prompt inputs, citations and estimates. It detects accidental changes, not malicious rewrites. It does not call the model again. Model training knowledge may postdate archived evidence, so use forward forecasts to measure performance. After both contracts resolve to binary outcomes, `score(report, market, x, y)` in `report.mjs` returns Brier losses for the branch that occurred. Pass `report.relationship` instead of `report` to score the fixed-price view separately. Use the original captured market, matching resolution terms and verified outcomes. Passes are omitted. No positions, payouts or trading returns are simulated.
 
 Run the offline tests with `node --test bots/forecast/forecast.test.mjs`. To try another model client, call `run` with an `infer` function accepting `{model, instructions, input}` and returning `{model, output}`. Keep tools disabled. To try another strategy, add a role in `strategies.mjs` and start a new record series. Keep the original code version to verify older records.
+
+## Study a threshold in an ordered market
+
+For a binary target and a multi-outcome condition, use the optional fourth argument of
+`snapshot(targetSlug, conditionSlug, read, givenMask)`. The mask is a decimal string.
+For example, `'3'` includes outcomes 0 and 1. Its complement contains every remaining
+outcome, including a possible “later or never” bucket. Inspect the labels in order
+before interpreting the threshold. The study key includes the selected mask.
+The two quote checks report the position network, the pricing network and any
+restriction on adding a link. A restriction on trading is distinct from a finding
+that the two events have little association.
