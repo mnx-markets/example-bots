@@ -96,7 +96,8 @@ test('snapshot preserves the direction, excludes fill edges and checks both bran
 });
 test('batch, tree version, frozen, missing or closed markets fail closed', async () => {
   for (const change of [
-    { as_of_batch_seq: 1 },
+    { as_of_batch_seq: 43 },
+    { as_of_batch_seq: -1 },
     { structure_version: 'other' },
     { events: [] },
     { events: [{ ...events[0], frozen: true }, events[1]] },
@@ -283,4 +284,18 @@ test('both endpoints and a grid of feasible associations conserve every joint ce
       }
     }
   }
+});
+
+test('cached topology may lag while live quotes must still share one batch and tree', async () => {
+  const read = (p) => p.includes('structure') ? { ...graph, as_of_batch_seq: 39 } : mock(p);
+  const view = await snapshot('a', 'b', read);
+  assert.equal(view.topologyBatch, 39);
+  assert.equal(view.batch, 42);
+  let calls = 0;
+  await assert.rejects(snapshot('a', 'b', p => p.includes('prices') && ++calls === 2
+    ? { ...mock(p), last_batch_seq: 43 } : read(p)), /batch/);
+  await assert.rejects(snapshot('a', 'b', p => p.includes('quote')
+    ? { ...mock(p), structure_version: 'changed' } : read(p)), /structure/);
+  await assert.rejects(snapshot('a', 'b', p => p.includes('prices')
+    ? { ...mock(p), events: mock(p).events.map(e => ({...e, frozen: true})) } : read(p)));
 });

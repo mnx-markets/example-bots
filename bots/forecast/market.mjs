@@ -69,7 +69,11 @@ export async function snapshot(target, condition, read = get) {
   assert(
     graph.net === 'pricing' &&
       Number.isSafeInteger(graph.as_of_batch_seq) &&
-      graph.as_of_batch_seq === before.last_batch_seq &&
+      // The topology view caches unchanged graphs for a minute. Only its IDs and
+      // edges are used. All odds come from a single live batch bracketed by prices.
+      Number.isSafeInteger(before.last_batch_seq) &&
+      graph.as_of_batch_seq >= 0 &&
+      graph.as_of_batch_seq <= before.last_batch_seq &&
       before.last_batch_seq === after.last_batch_seq &&
       graph.structure_version &&
       [before, yes, no, after].every((q) => q.structure_version === graph.structure_version),
@@ -78,7 +82,7 @@ export async function snapshot(target, condition, read = get) {
   const [y, x] = ids.map((id) => {
     const a = before.events.find((e) => e.event_id === id);
     const b = after.events.find((e) => e.event_id === id);
-    assert(a && b && !a.frozen && !b.frozen && a.prices.length === 2);
+    assert(a && b && !a.frozen && !b.frozen && a.prices.length === 2 && b.prices.length === 2);
     assert.deepEqual(a.prices, b.prices);
     return a.prices[1];
   });
@@ -90,6 +94,7 @@ export async function snapshot(target, condition, read = get) {
   return {
     captured: new Date().toISOString(),
     batch: before.last_batch_seq,
+    topologyBatch: graph.as_of_batch_seq,
     structure: graph.structure_version,
     X,
     Y,
