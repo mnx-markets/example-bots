@@ -38,6 +38,25 @@ The feasible interval for the first branch appears in `yesBounds`. An impossible
 
 Read the two review labels separately. Agreement after fixing the prices can hide disagreement in the original forecasts. A spread of 15 percentage points on either branch flags disagreement. A gap of at least 5 points between the two branches in the same direction for every estimate flags a possible relationship. These are review heuristics. They do not establish that a link is affordable, causal or enforceable.
 
+### How much of the change does the evidence support?
+
+The fixed-headline calculation can magnify a modest difference between branches. Suppose X trades at 40% and Y at 50% in both branches. A forecast of 86% versus 82% implies a four-point difference. Keeping 86% in the first branch while fixing Y at 50% puts the other branch at 26%. That would turn a four-point difference into 60 points.
+
+Use the optional spread limit to keep the smaller of the two proposed changes from the current market difference. Both must point the same way. In this example the result is 52.4% versus 48.4%, which preserves both headline prices and the four-point difference.
+
+```js
+import { limitSpread } from './spread.mjs';
+
+const market = { x: 0.4, y: 0.5, yes: 0.5, no: 0.5 };
+const raw = { yes: 0.86, no: 0.82 };
+const fixed = { yes: 0.86, no: 0.26 };
+const estimate = limitSpread(raw, fixed, market);
+```
+
+For a recorded study, supply the same strategy's original forecast and relationship proposal, along with `data.market.market`. A pass means the inputs do not support a change under this rule. This calculation leaves the original forecasts and scoring unchanged. It does not check trading costs or submit orders.
+
+### Study history
+
 Each run needs a fresh output directory. Keep the directory private, outside the checkout. It includes search excerpts, timestamps, event IDs, terms hashes, prompts, model replies and questions to investigate next. An empty search, a pass or a failed check is never counted as evidence against a link. Partial runs have no completed record. To investigate a follow-up, run the same two slugs in a new directory with a question from `report.questions`.
 
 For a local research queue, call `coverage(market, records, asOf, maxAgeMs)` from `report.mjs` with verified records and a UTC timestamp in milliseconds. This keeps the latest completed review for the same direction and terms, distinguishes an unreviewed pair from a weak effect, and flags stale evidence. Set the review interval to suit the topic.
