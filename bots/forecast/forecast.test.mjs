@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { snapshot } from './market.mjs';
 import { sources } from './evidence.mjs';
 import { run, scout, verify } from './run.mjs';
-import { key, review, score, coverage } from './report.mjs';
+import { key, review, score, coverage, relationship } from './report.mjs';
 import { request, roles, validate } from './strategies.mjs';
 
 const events = ['a', 'b'].map((id) => ({
@@ -96,7 +96,8 @@ test('snapshot preserves the direction, excludes fill edges and checks both bran
 });
 test('batch, tree version, frozen, missing or closed markets fail closed', async () => {
   for (const change of [
-    { as_of_batch_seq: 1 },
+    { as_of_batch_seq: 43 },
+    { as_of_batch_seq: -1 },
     { structure_version: 'other' },
     { events: [] },
     { events: [{ ...events[0], frozen: true }, events[1]] },
@@ -176,6 +177,8 @@ test('a complete discovery round replays offline and refuses overwrite or tamper
   assert.equal(r.status, 'candidate relationship');
   const file = join(out, 'record.json');
   assert.deepEqual(verify(file), r);
+  assert.equal(r.relationship.forecasts.Anchor.yes, valid.yes);
+  assert.equal(JSON.parse(readFileSync(file)).report.relationship, undefined);
   await assert.rejects(run(options), /EEXIST/);
   const saved = JSON.parse(readFileSync(file));
   saved.data.market.market.x = 0.2;
@@ -211,4 +214,146 @@ test('a missing, future, weak or stale review and a new version are distinct', (
   assert.equal(state(2), 'reviewed, weak effect');
   assert.equal(state(maxAge), 'stale');
   assert.equal(state(2, { ...data.market, X: { ...data.market.X, terms_hash: 'new' } }), 'unreviewed');
+});
+
+function example(x, y, yes, no) {
+  const market = { ...data.market, market: { x, y, yes: y, no: y } };
+  const report = { key: key(market), forecasts: { Anchor: { yes, no } } };
+  return relationship(report, market);
+}
+
+test('hold both headlines, retain raw dissent and score each series separately', () => {
+  const votes = calls(valid);
+  votes.Mechanism.result = forecast({ ...valid, no: 0.5 });
+  const r = review(data, votes);
+  const original = structuredClone(r);
+  const proposal = relationship(r, data.market);
+  assert.deepEqual(r, original);
+  assert.equal(r.status, 'disagreement');
+  assert.equal(proposal.status, 'candidate relationship');
+  const f = proposal.forecasts.Mechanism;
+  assert.equal(f.yes, 0.7);
+  assert.ok(Math.abs(f.no - 0.175 / 0.75) < 1e-12);
+  assert.ok(Math.abs(f.impliedChange - 0.2) < 1e-12);
+  assert.equal(score(r, data.market, 0, 0).Mechanism, 0.5 ** 2);
+  assert.equal(score(proposal, data.market, 0, 0).Mechanism, f.no ** 2);
+  assert.throws(() =>
+    score(proposal, { ...data.market, market: { ...data.market.market, y: 0.6 } }, 1, 1),
+  );
+  assert.throws(() => relationship(r, { ...data.market, Y: data.market.X }));
+});
+
+test('impossible joint, unstable branch, pure price opinion and reversed effect abstain', () => {
+  for (const [x, y, yes, no, reason] of [
+    [0.8, 0.2, 0.8, 0.1, /incompatible/],
+    [0.8, 0.8, 0.2, 0.8, /incompatible/],
+    [1 - 1e-12, 0.5, 0.5, 0.5, /too rare/],
+    [1e-12, 0.5, 0.5, 0.5, /too rare/],
+    [0.2, 0.5, 0.8, 0.8, /invent/],
+    [0.2, 0.5, 0.6, 0.7, /reverse/],
+  ]) {
+    const p = example(x, y, yes, no);
+    assert.match(p.forecasts.Anchor.pass, reason);
+    assert.ok(!('yes' in p.forecasts.Anchor) && !('no' in p.forecasts.Anchor));
+    assert.equal(p.status, 'insufficient evidence');
+  }
+  for (const x of [0, 1, NaN, null]) assert.throws(() => example(x, 0.5, 0.9, 0.1));
+  const passed = relationship(
+    review(data, calls({ pass: 'unknown', next: 'read report' })),
+    data.market,
+  );
+  assert.deepEqual(score(passed, data.market, 1, 1), { market: (0.8 - 1) ** 2 });
+});
+
+test('both endpoints and a grid of feasible associations conserve every joint cell', () => {
+  for (const x of [0.01, 0.1, 0.33, 0.5, 0.8, 0.99]) {
+    for (const y of [0, 0.05, 0.2, 0.5, 0.6, 0.9, 1]) {
+      const low = Math.max(0, 1 - (1 - y) / x);
+      const high = Math.min(1, y / x);
+      for (const yes of [low, (low + high) / 2, high]) {
+        const p = example(x, y, yes, y);
+        const a = p.forecasts.Anchor;
+        assert.deepEqual(p.yesBounds, [low, high]);
+        assert.equal(a.yes, yes);
+        assert.ok(a.no >= 0 && a.no <= 1);
+        const cells = [x * yes, x * (1 - yes), (1 - x) * a.no, (1 - x) * (1 - a.no)];
+        assert.ok(cells.every((c) => c >= 0));
+        assert.ok(Math.abs(cells[0] + cells[1] - x) < 1e-14);
+        assert.ok(Math.abs(cells[0] + cells[2] - y) < 1e-14);
+        assert.ok(Math.abs(cells.reduce((a, b) => a + b) - 1) < 1e-14);
+      }
+    }
+  }
+});
+
+test('cached topology may lag while live quotes must still share one batch and tree', async () => {
+  const read = (p) => p.includes('structure') ? { ...graph, as_of_batch_seq: 39 } : mock(p);
+  const view = await snapshot('a', 'b', read);
+  assert.equal(view.topologyBatch, 39);
+  assert.equal(view.batch, 42);
+  let calls = 0;
+  await assert.rejects(snapshot('a', 'b', p => p.includes('prices') && ++calls === 2
+    ? { ...mock(p), last_batch_seq: 43 } : read(p)), /batch/);
+  await assert.rejects(snapshot('a', 'b', p => p.includes('quote')
+    ? { ...mock(p), structure_version: 'changed' } : read(p)), /structure/);
+  await assert.rejects(snapshot('a', 'b', p => p.includes('prices')
+    ? { ...mock(p), events: mock(p).events.map(e => ({...e, frozen: true})) } : read(p)));
+});
+
+test('record link restrictions separately from statistical evidence', async () => {
+  const market = await snapshot('a', 'b', (p) =>
+    p.includes('quote')
+      ? { ...mock(p), linked: 'independent', would_link: false, not_linkable: 'treewidth' }
+      : mock(p),
+  );
+  assert.deepEqual(market.linkChecks, Array(2).fill({
+    linked: 'independent', pricing: null, wouldLink: false, constraint: 'treewidth',
+  }));
+  assert.deepEqual(market.market, data.market.market);
+  assert.deepEqual(market.direct, []);
+});
+
+test('brief citation guidance is versioned and still requires exact evidence', () => {
+  const v2 = { ...data, shortCitations: true };
+  assert.match(request(v2, 'Clerk', 'fixed').instructions, /5 to 10 words/);
+  assert.doesNotMatch(request(data, 'Clerk', 'fixed').instructions, /5 to 10 words/);
+  assert.throws(() => review(v2, calls(valid)), /input snapshot changed/);
+  assert.throws(() => validate(v2, JSON.stringify({
+    ...valid, citations: [{ id: 'S1', quote: 'This is inexact evidence.' }],
+  })), /unverified citation/);
+});
+
+test('an ordered threshold uses its complement, exact label order and a separate study key', async () => {
+  function ordered(path) {
+    const result = mock(path);
+    if (path.startsWith('megabatch/structure')) {
+      return { ...result, events: [events[0], { ...events[1], outcomes: 4 }] };
+    }
+    if (path.startsWith('binary-clearing/events/b')) {
+      const outcomes = ['2029', '2030', '2031', 'Later'].map((label, index) => ({ index, label }));
+      return { ...result, outcome_count: 4, outcomes };
+    }
+    if (path.startsWith('megabatch/prices')) result.events[1].prices = [0.1, 0.15, 0.25, 0.5];
+    if (path.startsWith('megabatch/quote')) {
+      const mask = path.split('given=b:')[1];
+      assert(['3', '12'].includes(mask));
+      result.given[0].outcome_mask = mask;
+      result.price = mask === '3' ? 0.8 : 0.2;
+    }
+    return result;
+  }
+  const r = await snapshot('a', 'b', ordered, '3');
+  assert.equal(r.market.x, 0.25);
+  assert.deepEqual(r.X.labels, ['2029', '2030', '2031', 'Later']);
+  assert.match(r.X.title, /2029 or 2030/);
+  assert.notEqual(key(r), key({ ...r, X: { ...r.X, outcome_mask: '7' } }));
+  assert.notEqual(key(r), key(data.market));
+  for (const mask of ['0', '15', '16', '03', '-3', 3]) {
+    await assert.rejects(snapshot('a', 'b', ordered, mask));
+  }
+  await assert.rejects(snapshot('a', 'b', (path) => {
+    const r = ordered(path);
+    if (path.endsWith('given=b:12')) r.given[0].outcome_mask = '1';
+    return r;
+  }, '3'), /another question/);
 });

@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { get, snapshot } from './market.mjs';
 import { hash, search, sources } from './evidence.mjs';
 import { request, roles, validate } from './strategies.mjs';
-import { review } from './report.mjs';
+import { relationship, review } from './report.mjs';
 
 async function responses(prompt) {
   assert(process.env.OPENAI_API_KEY, 'Set OPENAI_API_KEY');
@@ -86,7 +86,7 @@ export async function run({ out, model, pair, infer = responses, research = sear
   const items = sources([reply], cutoff);
   const market = await snapshot(target, condition, read);
   assert.deepEqual([initial.X, initial.Y], [market.X, market.Y], 'terms changed during research');
-  const data = { market, cutoff, queries: [query], items, ...(discovery ? { discovery } : {}) };
+  const data = { market, cutoff, shortCitations: true, queries: [query], items, ...(discovery ? { discovery } : {}) };
   save('evidence', data);
   if (!items.length) return { status: 'no eligible evidence' };
   const calls = {};
@@ -102,14 +102,14 @@ export async function run({ out, model, pair, infer = responses, research = sear
   const report = review(data, calls);
   const record = { data, calls, report };
   save('record', { ...record, sha256: hash(record) });
-  return report;
+  return { ...report, relationship: relationship(report, data.market) };
 }
 
 export function verify(path) {
   const { data, calls, report, sha256 } = JSON.parse(readFileSync(path));
   assert(hash({ data, calls, report }) === sha256, 'modified record');
   assert.deepEqual(review(data, calls), report);
-  return report;
+  return { ...report, relationship: relationship(report, data.market) };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
