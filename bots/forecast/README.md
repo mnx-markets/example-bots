@@ -1,5 +1,22 @@
 # What if X happens?
 
+### Check a public testnet trade
+
+With Node 22 or later and the repository dependencies installed, run either command from the repository root. No wallet, model, account or API key is required.
+
+```sh
+node bots/forecast/verify-trades.mjs 18900
+node bots/forecast/verify-trades.mjs
+```
+
+The first command checks one [public order](https://mnx-research.futarchy.ai/api/v1/trades?order=18900). The second checks every order in one published edition. It reads the public research API, MNX testnet market metadata and MegaETH testnet transaction receipts on chain 6343. It never submits a transaction.
+
+Each reported fill has to match a successful clearing contract log, the condition and target, the side, and the price limit. The script checks totals for shares, average price, fees and bank changes. Split fills count as one order. The same log or taker permit cannot count toward another order. It also checks whether each strategy used a distinct and consistent taker account without printing the addresses.
+
+The publisher supplies the order numbers, strategies, recorded limits and research. Verification depends on the public endpoints and covers the fills reported. It cannot detect an entirely omitted order, prove who controlled the accounts or establish that a forecast was good.
+
+### Run a forecast
+
 The scout chooses two recent binary questions. Three strategies then forecast Y twice, once assuming X happens and once assuming it does not. They read the same dated sources and testnet quotes. Each makes a separate model call without seeing its peers' answers.
 
 - **Anchor** starts with the quoted conditional and looks for specific missing information.
