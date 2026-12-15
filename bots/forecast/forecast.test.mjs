@@ -374,3 +374,32 @@ test('an ordered threshold uses its complement, exact label order and a separate
     return r;
   }, '3'), /another question/);
 });
+
+import { limitSpread } from './spread.mjs';
+
+test('a high unconditional opinion cannot inflate the proposed dependence', () => {
+  const market = { x: 0.4, y: 0.5, yes: 0.5, no: 0.5 };
+  const raw = Object.freeze({ yes: 0.86, no: 0.82 });
+  const fixed = Object.freeze({ yes: 0.86, no: 0.26 });
+  const result = limitSpread(raw, fixed, market);
+  assert(Math.abs(result.yes - 0.524) < 1e-12);
+  assert(Math.abs(result.no - 0.484) < 1e-12);
+  assert.throws(() => limitSpread(raw, { yes: 0.86, no: 0.3 }, market));
+  assert.throws(() => limitSpread(raw, fixed, { ...market, x: 0 }));
+  assert.throws(() => limitSpread({ ...raw, no: NaN }, fixed, market));
+  assert.deepEqual(limitSpread(raw, { pass: 'withheld' }, market), { pass: 'withheld' });
+});
+
+test('cap the change relative to live conditional prices in either direction', () => {
+  const market = { x: 0.5, y: 0.5, yes: 0.65, no: 0.35 };
+  const branches = (gap) => ({ yes: 0.5 + gap / 2, no: 0.5 - gap / 2 });
+  const limit = (raw, fixed) => limitSpread(branches(raw), branches(fixed), market);
+  assert(limit(0.15, 0.35).pass);
+  assert(limit(0.3, 0.7).pass);
+  assert(limit(0.7, 0.3).pass);
+  for (const [raw, fixed, expected] of [[0.4, 0.6, 0.4], [0.8, 0.5, 0.5], [0.2, 0.1, 0.2], [-0.25, -0.1, -0.1]]) {
+    const { yes, no } = limit(raw, fixed);
+    assert(Math.abs(yes - no - expected) < 1e-12);
+    assert(Math.abs((yes + no) / 2 - market.y) < 1e-12);
+  }
+});
