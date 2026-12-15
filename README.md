@@ -4,6 +4,8 @@
 
 Small, public JavaScript examples for placing and cancelling orders on the MNX testnet. They are intentionally simple teaching code, not production trading systems.
 
+For a wallet-free first experiment, try the [conditional forecasters](bots/forecast/README.md). They compare two scenarios using public market terms, quotes and dated evidence. They never place orders. The setup below is for trading bots only.
+
 ## The three market kinds
 
 | Type | Examples | Price meaning | Settlement | What your bot must handle |
@@ -57,6 +59,6 @@ All three makers share one subtlety: orders must sit inside a band around the or
 
 ## Safety
 
-Testnet only. Start with tiny sizes. Every bot cancels all of its orders for the current market on `SIGINT`; still verify open orders after any crash or network failure. The examples do not manage real positions, risk limits, reconnects, or persistent state.
+Testnet only. Start with tiny sizes. Each trading bot cancels all of its orders for the current market on `SIGINT`; still verify open orders after any crash or network failure. The examples do not manage real positions, risk limits, reconnects, or persistent state.
 
 See [docs.mnx.fi](https://docs.mnx.fi) for the full API, WebSockets, and session keys needed for production bots.
