@@ -99,7 +99,7 @@ function cache(read) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const order = process.argv[2];
   assert(process.argv.length <= 3 && (!order || /^[1-9][0-9]{0,15}$/.test(order)), 'expected an order number');
-  const api = path => json('https://mnx-research.futarchy.ai/api/v1/' + path);
+  const api = path => json('https://mnx-research-760846918394.asia-northeast1.run.app/api/v1/' + path);
   assert.equal(Number(await rpc('eth_chainId', [])), 6343);
   const m = await api('monitor');
   assert(m.network === 'testnet' && m.orders > 0);
