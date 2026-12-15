@@ -8,6 +8,13 @@ export async function get(path) {
 }
 
 export const probability = (p) => Number.isFinite(p) && p >= 0 && p <= 1;
+// A computed conditional can miss an endpoint by a few units of roundoff.
+// Apply this only to exchange replies. Forecasts and checkPair remain strict.
+function quotePrice(p) {
+  const tolerance = 4 * Number.EPSILON;
+  assert(Number.isFinite(p) && p >= -tolerance && p <= 1 + tolerance, 'invalid quote price');
+  return Math.min(1, Math.max(0, p));
+}
 export const mix = (x, yes, no) => x * yes + (1 - x) * no;
 export function checkPair({ x, y, yes, no }) {
   assert(
@@ -115,7 +122,7 @@ export async function snapshot(target, condition, read = get, givenMask = null) 
     if (i === 0 || givenMask === null) return a.prices[1];
     return a.prices.reduce((s, p, j) => s + (((BigInt(givenMask) >> BigInt(j)) & 1n) ? p : 0), 0);
   });
-  const market = { x, y, yes: yes.price, no: no.price };
+  const market = { x, y, yes: quotePrice(yes.price), no: quotePrice(no.price) };
   checkPair(market);
   const direct = graph.links
     .filter((e) => e.origin !== 'fill_in' && [e.a, e.b].every((i) => ids.includes(graph.events[i].id)))
@@ -128,6 +135,9 @@ export async function snapshot(target, condition, read = get, givenMask = null) 
     X,
     Y,
     market,
+    ...(market.yes !== yes.price || market.no !== no.price
+      ? { rawConditionalPrices: { yes: yes.price, no: no.price } }
+      : {}),
     direct,
     // A graph constraint says nothing about the strength of the relationship.
     linkChecks: [yes, no].map((quote) => ({
