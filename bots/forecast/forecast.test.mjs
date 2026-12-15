@@ -299,3 +299,26 @@ test('cached topology may lag while live quotes must still share one batch and t
   await assert.rejects(snapshot('a', 'b', p => p.includes('prices')
     ? { ...mock(p), events: mock(p).events.map(e => ({...e, frozen: true})) } : read(p)));
 });
+
+test('record link restrictions separately from statistical evidence', async () => {
+  const market = await snapshot('a', 'b', (p) =>
+    p.includes('quote')
+      ? { ...mock(p), linked: 'independent', would_link: false, not_linkable: 'treewidth' }
+      : mock(p),
+  );
+  assert.deepEqual(market.linkChecks, Array(2).fill({
+    linked: 'independent', wouldLink: false, constraint: 'treewidth',
+  }));
+  assert.deepEqual(market.market, data.market.market);
+  assert.deepEqual(market.direct, []);
+});
+
+test('brief citation guidance is versioned and still requires exact evidence', () => {
+  const v2 = { ...data, shortCitations: true };
+  assert.match(request(v2, 'Clerk', 'fixed').instructions, /5 to 10 words/);
+  assert.doesNotMatch(request(data, 'Clerk', 'fixed').instructions, /5 to 10 words/);
+  assert.throws(() => review(v2, calls(valid)), /input snapshot changed/);
+  assert.throws(() => validate(v2, JSON.stringify({
+    ...valid, citations: [{ id: 'S1', quote: 'This is inexact evidence.' }],
+  })), /unverified citation/);
+});

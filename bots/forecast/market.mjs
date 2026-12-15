@@ -100,5 +100,11 @@ export async function snapshot(target, condition, read = get) {
     Y,
     market,
     direct,
+    // A graph constraint says nothing about the strength of the relationship.
+    linkChecks: [yes, no].map((quote) => ({
+      linked: quote.linked ?? null,
+      wouldLink: quote.would_link ?? null,
+      constraint: quote.not_linkable ?? null,
+    })),
   };
 }

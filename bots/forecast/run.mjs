@@ -86,7 +86,7 @@ export async function run({ out, model, pair, infer = responses, research = sear
   const items = sources([reply], cutoff);
   const market = await snapshot(target, condition, read);
   assert.deepEqual([initial.X, initial.Y], [market.X, market.Y], 'terms changed during research');
-  const data = { market, cutoff, queries: [query], items, ...(discovery ? { discovery } : {}) };
+  const data = { market, cutoff, shortCitations: true, queries: [query], items, ...(discovery ? { discovery } : {}) };
   save('evidence', data);
   if (!items.length) return { status: 'no eligible evidence' };
   const calls = {};
