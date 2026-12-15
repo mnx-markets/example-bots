@@ -9,7 +9,7 @@ node bots/forecast/verify-trades.mjs 18900
 node bots/forecast/verify-trades.mjs
 ```
 
-The first command checks one [public order](https://mnx-research.futarchy.ai/api/v1/trades?order=18900). The second checks every order in one published edition. It reads the public research API, MNX testnet market metadata and MegaETH testnet transaction receipts on chain 6343. It never submits a transaction.
+The first command checks one [public order](https://mnx-research-760846918394.asia-northeast1.run.app/api/v1/trades?order=18900). The second checks every order in one published edition. It reads the public research API, MNX testnet market metadata and MegaETH testnet transaction receipts on chain 6343. It never submits a transaction.
 
 Each reported fill has to match a successful clearing contract log, the condition and target, the side, and the price limit. The script checks totals for shares, average price, fees and bank changes. Split fills count as one order. The same log or taker permit cannot count toward another order. It also checks whether each strategy used a distinct and consistent taker account without printing the addresses.
 
